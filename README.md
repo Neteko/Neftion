@@ -1,54 +1,138 @@
-# Nevikey
+[README.md](https://github.com/user-attachments/files/35818676/README.md)
+# Neftion
 
-Bản fork tuỳ biến từ [Vikey](https://github.com/tonyminibot/Vikey) cho macOS (26.0+, Apple Silicon), chỉnh lại cơ chế gõ song ngữ Anh-Việt và sửa các lỗi nhập liệu trên Spotlight mới lẫn trình duyệt.
+Neftion là công cụ gán phím (key remapper) cho macOS trên Apple Silicon. Ứng dụng ghi trực tiếp
+`UserKeyMapping` xuống tầng IOHID của hệ thống nên phím được đổi **trước khi** macOS phiên dịch sự kiện:
+độ trễ thực tế ~0 ms, không cần kext, không cài driver, không chạy tiến trình nền can thiệp sự kiện.
 
-Khác với Vikey gốc (tự chuyển qua lại hai chế độ V và E), Nevikey giữ cố định ở chế độ V khi gõ đan xen: gặp từ tiếng Anh bộ gõ tự trả về chữ gốc lúc ngắt từ mà không nhảy sang E, còn khi bạn chủ động bật E thì mọi phím đi thẳng không tự nhảy ngược về V. Bấm `Backspace` ngay sau khi từ vừa tự trả để giữ lại tiếng Việt; chuyển nhanh V/E bằng `⌥Z`.
+- Bundle ID: `com.neteko.neftion`
+- Phiên bản: **1.0.0** (build 1)
+- Nền tảng: macOS 26.0 trở lên, Apple Silicon **M2 trở lên** (arm64)
 
-Các thay đổi chính khác so với bản gốc:
-- Xử lý lỗi lặp hoặc mất chữ khi có khung gợi ý tự điền trên Spotlight của macOS 26+ (`Spotlight` và `campo`) cũng như thanh địa chỉ trình duyệt.
-- Tắt bộ gõ theo từng app, nhận diện được cả game Windows chạy qua Wine, CrossOver, Whisky và Steam.
-- Bỏ qua phím giữ đè (autorepeat) để không làm hỏng chữ đang gõ, tự phục hồi EventTap bằng sự kiện hệ thống (không chạy vòng lặp ngầm) và báo khi có app chiếm Secure Input.
+---
+
+## Tính năng
+
+| Tab | Chức năng |
+|---|---|
+| **Hàng F1–F12** | Chọn hàng phím F1–F12 dùng chức năng Media (độ sáng, âm lượng, Mission Control…) hay phím chuẩn F1–F12. Đồng bộ hai chiều với tuỳ chọn *Use F1, F2… as standard function keys* của macOS; đổi trong System Settings thì Neftion cập nhật ngay. |
+| **Theo app** | Luật riêng cho từng ứng dụng: nhận diện theo bundle ID, đường dẫn, tiến trình Wine/CrossOver, cửa sổ game; cho phép đổi hàng F cho từng app và đảo ⌘ ⇄ ⌥ khi chơi game (phím cạnh Space thành Alt). Có ưu tiên luật và xem trước app đang chạy. |
+| **Phím rời** | Quản lý bàn phím ngoài: nhận diện bàn phím Apple, bàn phím PC, receiver 2.4G…; cờ **ép phím PC** (đảo Alt ⇄ Win, cụm PC SysRq/ScrollLock/Pause) áp cho cả thiết bị khai báo nhầm là bàn phím Apple; cấu hình riêng theo từng thiết bị; ánh xạ Fn; tự nhận lại khi rút/cắm. |
+| **Đổi phím** | Gán 1-1 phím nguồn → phím đích, phạm vi *mọi bàn phím / chỉ bàn phím rời / chỉ bàn phím trong máy*. Caps Lock có thể gán thành một tổ hợp phím (⌘W, ⌘C…). |
+| **Vô hiệu hoá** | Tắt hẳn một phím ở tầng driver: sự kiện bị huỷ trước khi sinh ra, không còn key-repeat, không còn tiếng "tách". |
+
+Ngoài ra:
+
+- **Sao lưu / khôi phục** toàn bộ cấu hình ra JSON (định dạng v2, tương thích bản v1).
+- **Khôi phục gốc** (emergency reset) trả mọi bàn phím về trạng thái nguyên bản của macOS, có thể kèm xoá toàn bộ luật.
+- **Khởi động cùng máy** qua `SMAppService`, chạy dạng menu bar (`LSUIElement`), không chiếm Dock.
+- Tự đồng bộ lại khi thiết bị **hotplug**, khi app chuyển foreground, khi macOS wake, khi đổi cấu hình hệ thống.
+
+---
+
+## Cơ chế hoạt động
+
+1. Ứng dụng tạo `IOHIDEventSystemClient` và liệt kê các service bàn phím / consumer control.
+2. Mỗi service được đọc baseline (`UserKeyMapping` hiện có) rồi ghi hợp nhất với luật của người dùng
+   qua `IOHIDServiceClientSetProperty(kIOHIDUserKeyUsageMapKey, …)`.
+3. Baseline được lưu theo **registry ID** và theo **boot session UUID**, nên khi app thoát hoặc máy reboot,
+   cấu hình gốc được trả lại chính xác; dữ liệu phiên cũ của lần boot trước bị bỏ.
+4. Khi rút/cắm thiết bị, `IOServiceAddMatchingNotification` báo sự kiện; app tạo **client HID mới cho mỗi lần quét**
+   (client cũ chốt danh sách service tại thời điểm khởi tạo) và thử đồng bộ lại ở các mốc 100 / 500 / 1500 ms
+   để bắt kịp thời điểm kernel công bố thiết bị.
+
+`UserKeyMapping` là API không chính thức của IOHID (private framework). Cách tiếp cận này không cần
+quyền Trợ năng cho phím bổ trợ và F-key, nhưng phụ thuộc hành vi của `IOHIDKeyboardFilter` trên từng bản macOS.
+
+---
+
+## Yêu cầu hệ thống
+
+- macOS **26.0** trở lên.
+- Apple Silicon **M2 / M3 / M4…** (arm64). Trên máy không đạt yêu cầu, app hiện cảnh báo và cho phép tiếp tục có ý thức.
+- **Touch Bar không được hỗ trợ** (service Touch Bar/DFR bị loại khỏi danh sách thiết bị).
+
+## Quyền cần cấp
+
+| Quyền | Dùng cho | Ghi chú |
+|---|---|---|
+| **Giám sát đầu vào** (Input Monitoring) | Gán/đổi các phím chữ, số, ký tự, phím ISO (§±) | Phím bổ trợ (Shift, Caps Lock, Ctrl, Opt, Cmd, Fn), F1–F12, Esc, Enter, Space và phím media **không** cần quyền. |
+| **Trợ năng** (Accessibility) | Gán Caps Lock thành **tổ hợp** nhiều phím | Không áp dụng trong ô mật khẩu (Secure Input). Gán Caps Lock thành một phím đơn thì không cần. |
+| **Mục đăng nhập** (Login Items) | Khởi động cùng máy | Bật trong tab Hàng F1–F12 › Hệ thống & Sao lưu. |
+
+---
 
 ## Cài đặt
 
-Yêu cầu macOS 26.0 trở lên trên máy Apple Silicon (`arm64`), bàn phím hệ thống để ở `ABC` hoặc `U.S.`.
+1. Mở `Neftion.dmg`, kéo **Neftion** vào thư mục **Applications**.
+2. Mở Neftion lần đầu. App chạy ở menu bar; bấm icon để mở cửa sổ cấu hình.
+3. Cấp các quyền cần thiết khi app nhắc (Giám sát đầu vào / Trợ năng), rồi quay lại app.
 
-1. Tải `Nevikey.dmg` trong mục Releases và kéo `Nevikey.app` vào `/Applications`.
-2. Bản phát hành dùng chữ ký ad-hoc (không qua Apple Notarization), lần đầu mở cần gỡ cờ cách ly trong Terminal:
-   ```bash
-   xattr -cr /Applications/Nevikey.app
-   ```
-3. Mở Nevikey và cấp quyền Trợ năng trong *Cài đặt hệ thống -> Quyền riêng tư & Bảo mật -> Trợ năng*.
+Ứng dụng được ký **ad-hoc** và bật Hardened Runtime; nếu Gatekeeper chặn lần mở đầu, chuột phải vào app → **Open**.
 
-## Tự build
+## Build từ mã nguồn
 
-Mở trực tiếp `Nevikey.xcodeproj` bằng Xcode hoặc chạy trong Terminal:
+Yêu cầu: Xcode 16+ (đường dẫn `/Applications/Xcode.app`), macOS 26 SDK, Apple Silicon.
 
 ```bash
-bash tests/run_tests.sh
-CODESIGN_IDENTITY="-" bash build.sh
+./build.sh            # build Release + tạo Neftion.dmg + chạy bộ kiểm thử
+./build.sh --no-test  # bỏ bước chạy kiểm thử
 ```
 
-Nếu máy có sẵn chứng chỉ `Apple Development`, bỏ `CODESIGN_IDENTITY="-"` để giữ quyền Trợ năng không bị hỏi lại sau mỗi lần build.
+Kết quả:
 
-## English
+- `build/Neftion.app` — app bundle
+- `Neftion.dmg` — ảnh đĩa phân phối (layout Finder, nền, kéo-vào-Applications)
+- `build/verify_neftion` — harness kiểm thử
 
-Nevikey is a customized macOS fork of [Vikey](https://github.com/tonyminibot/Vikey) by Tony Dinh (built on [OpenKey](https://github.com/tuyenvm/OpenKey) by Tuyen Mai), targeting macOS 26.0+ on Apple Silicon (`arm64`) with the `ABC` or `U.S.` system input source.
+## Cấu trúc dự án
 
-Instead of switching modes in both directions, Nevikey uses asymmetric V/E behavior: V mode types Telex Vietnamese and restores English words on word breaks while staying in V mode (press `Backspace` right away to undo), whereas E mode is strict pass-through and never auto-switches back to V. Toggle V/E with `⌥Z`.
+```
+Neftion/
+├── App/
+│   ├── NeftionApp.swift        # entry point, cảnh báo phần cứng, menu bar
+│   ├── BridgingHeader.h
+│   ├── Info.plist              # LSUIElement, min macOS 26.0
+│   ├── Neftion.entitlements
+│   ├── Core/
+│   │   ├── HIDKeyRemapper.{h,mm}   # IOHID client, UserKeyMapping, hotplug, baseline
+│   │   └── AppDetector.{h,mm}      # nhận diện app foreground, Wine/CrossOver, game
+│   ├── Model/                  # AppState, KeyboardProfile, KeyCatalog, Brand…
+│   ├── Views/                  # 5 tab cấu hình + menu bar + key capture
+│   └── Resources/AppIcon.icns
+├── Tests/verify_neftion.swift  # harness kiểm thử tích hợp
+├── Neftion.xcodeproj/
+├── build.sh                    # build + DMG + test
+└── project.yml                 # cấu hình XcodeGen
+```
 
-Other changes in this fork include safe deletion around inline completion in macOS 26+ Spotlight (`Spotlight` and `campo`) and browser address bars, per-app exclusions with Wine/CrossOver/Whisky/Steam game detection, autorepeat pass-through, event-driven EventTap recovery without background polling, and a Secure Input blocker indicator.
+## Kiểm thử
 
-To install from Releases, drag `Nevikey.app` from `Nevikey.dmg` to `/Applications`, run `xattr -cr /Applications/Nevikey.app` once in Terminal, and grant Accessibility permission in *System Settings -> Privacy & Security -> Accessibility*. Build and test from source with the commands above.
+`Tests/verify_neftion.swift` chạy như một chương trình độc lập và kiểm tra:
 
-## Giấy phép / License
+- hằng số HID, nhận diện phần cứng M2+;
+- logic hàng F kép, cổng Caps Lock đơn phím;
+- gán 1-1, định tuyến consumer, đảo ⌘/⌥ theo game;
+- trừ baseline an toàn, phát hiện xung đột modifier hệ thống;
+- profile bàn phím ngoài, độ ưu tiên luật theo app;
+- nhận diện app (Wine, Steam, bundle đặc biệt);
+- mã hoá/giải mã cấu hình, tương thích v1, sao lưu v2;
+- liệt kê IOHID trực tiếp, áp/khôi phục mapping an toàn, Caps Lock delay;
+- vòng đời hotplug và các kiểm tra phím Caps Lock tổ hợp.
 
-Phát hành theo giấy phép [GPL-3.0](LICENSE). Dự án được fork và phát triển tiếp từ [Vikey](https://github.com/tonyminibot/Vikey) của Tony Dinh (Đinh Quang Trung, [@trungdq88](https://github.com/trungdq88)), dựa trên nền tảng [OpenKey](https://github.com/tuyenvm/OpenKey) của Tuyen Mai. Danh sách đầy đủ nguồn mã và dữ liệu thống kê từ ngữ nằm trong [ACKNOWLEDGEMENTS.md](ACKNOWLEDGEMENTS.md).
+## Giới hạn đã biết
 
-## Ủng hộ / Donate
+- Không hỗ trợ Touch Bar.
+- `UserKeyMapping` là API riêng của Apple; bản macOS tương lai có thể thay đổi hành vi.
+- Tổ hợp phím gán cho Caps Lock không hoạt động trong ô mật khẩu (Secure Input).
+- Ứng dụng chỉ chạy arm64; không có bản Intel.
 
-Có thể donate ở đây để sửa lỗi và cập nhật dự án khi macOS ra bản mới nhanh hơn :))
+---
 
-<p>
-  <img src="docs/qr.png" alt="Donate QR" width="240">
-</p>
+## Giấy phép
+
+**Mã nguồn đóng (closed-source).** Bản quyền © 2026 Neteko. Bảo lưu mọi quyền.
+
+Mã nguồn, tài nguyên và bản build trong gói này là tài sản riêng. Không được sao chép, chỉnh sửa,
+phân phối lại, công bố công khai hoặc tạo sản phẩm phái sinh khi chưa có sự đồng ý bằng văn bản của
+chủ sở hữu. Người dùng cuối được phép cài đặt và sử dụng ứng dụng đã build sẵn cho mục đích cá nhân.
