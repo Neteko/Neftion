@@ -127,7 +127,6 @@ Neftion/
 - Không hỗ trợ Touch Bar.
 - `UserKeyMapping` là API riêng của Apple; bản macOS tương lai có thể thay đổi hành vi.
 - Tổ hợp phím gán cho Caps Lock không hoạt động trong ô mật khẩu (Secure Input).
-- Ứng dụng chỉ chạy arm64; không có bản Intel.
 
 ---
 
