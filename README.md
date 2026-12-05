@@ -82,6 +82,7 @@ Yêu cầu: Xcode 16+ (đường dẫn `/Applications/Xcode.app`), macOS 26 SDK,
 ./build.sh --no-test  # bỏ bước chạy kiểm thử
 ```
 
+
 Kết quả:
 
 - `build/Neftion.app` — app bundle
