@@ -5,6 +5,7 @@ Neftion là công cụ gán phím (key remapper) cho macOS trên Apple Silicon. 
 `UserKeyMapping` xuống tầng IOHID của hệ thống nên phím được đổi **trước khi** macOS phiên dịch sự kiện:
 độ trễ thực tế ~0 ms, không cần kext, không cài driver, không chạy tiến trình nền can thiệp sự kiện.
 
+
 - Bundle ID: `com.neteko.neftion`
 - Phiên bản: **1.0.0**
 - Nền tảng: macOS 26.0 trở lên, Apple Silicon **M2 trở lên** (arm64)
