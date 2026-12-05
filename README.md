@@ -124,6 +124,7 @@ Neftion/
 - liệt kê IOHID trực tiếp, áp/khôi phục mapping an toàn, Caps Lock delay;
 - vòng đời hotplug và các kiểm tra phím Caps Lock tổ hợp.
 
+
 ## Giới hạn đã biết
 
 - Không hỗ trợ Touch Bar.
