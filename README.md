@@ -125,6 +125,7 @@ Neftion/
 - vòng đời hotplug và các kiểm tra phím Caps Lock tổ hợp.
 
 
+
 ## Giới hạn đã biết
 
 - Không hỗ trợ Touch Bar.
